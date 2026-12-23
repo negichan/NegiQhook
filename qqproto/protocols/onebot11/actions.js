@@ -14,7 +14,81 @@ const {
   str,
   num
 } = require('./segments');
+const fs = require('fs');
+const path = require('path');
+const crypto = require('crypto');
 const { validFileName } = require('../../lib/file-source');
+const { sniffImage } = require('../../lib/image-source');
+
+const PNG_IEND = Buffer.from([0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82]);
+
+function isCompleteImage(ext, bytes) {
+  let end = bytes.length;
+  while (end > 0 && bytes[end - 1] === 0x00) end--;
+  if (ext === '.png') return bytes.length >= 24 && bytes.subarray(bytes.length - 12).equals(PNG_IEND);
+  if (ext === '.jpg') return end >= 4 && bytes[end - 2] === 0xff && bytes[end - 1] === 0xd9;
+  if (ext === '.gif') return end >= 7 && bytes[end - 1] === 0x3b;
+  if (ext === '.webp') return bytes.length >= 12 && bytes.readUInt32LE(4) + 8 <= bytes.length;
+  if (ext === '.bmp') return bytes.length >= 14 && bytes.readUInt32LE(2) <= bytes.length;
+  return false;
+}
+
+// Resolve media only from previously observed messages, never treating caller `file` as an arbitrary local path.
+async function getMedia(core, store, type, params) {
+  const id = str(pick(params, 'file_id', 'file'));
+  if (!id) fail(RC.BAD_PARAM, 'missing media identifier (file or file_id)');
+  const matches = new Map();
+  for (const event of store.messages.values()) {
+    if (event.synthetic || event.type !== 'message') continue;
+    for (const { type: kind, data } of event.elements || []) {
+      if (kind !== type || !data || ![data.file, data.file_uuid, data.md5].includes(id)) continue;
+      const key = data.md5 || data.file_uuid || event.message_id;
+      matches.set(key, { event, data });
+    }
+  }
+  if (matches.size !== 1) fail(RC.NOT_FOUND, 'unique media message not found');
+  let { event, data } = matches.values().next().value;
+  if (type === 'image' && core.hydrateMessage) {
+    const hydrated = await core.hydrateMessage(event);
+    const idx = event.elements.findIndex(el => el.data === data);
+    if (idx >= 0 && hydrated.elements && hydrated.elements[idx]) data = hydrated.elements[idx].data;
+  }
+  const file = data.path;
+  if (!file || !path.isAbsolute(file) || /^[\\/]{2}/.test(file) || data.thumb) {
+    fail(RC.NOT_FOUND, 'original media file is not ready');
+  }
+  const stat = await fs.promises.lstat(file);
+  if (!stat.isFile() || !stat.size || stat.size > 30 * 1024 * 1024) {
+    fail(RC.BAD_PARAM, 'invalid media file or exceeds 30 MiB');
+  }
+  const bytes = await fs.promises.readFile(file);
+  if (bytes.length !== stat.size) fail(RC.INTERNAL, 'media size changed while reading');
+  if (type === 'record') {
+    if (data.file_size && Number(data.file_size) !== bytes.length) fail(RC.INTERNAL, 'record size mismatch');
+    if (data.md5 && crypto.createHash('md5').update(bytes).digest('hex') !== str(data.md5).toLowerCase()) {
+      fail(RC.INTERNAL, 'record checksum mismatch');
+    }
+    const format = str(pick(params, 'out_format')).toLowerCase();
+    const wav = bytes.length >= 44 && bytes.toString('ascii', 0, 4) === 'RIFF' && bytes.toString('ascii', 8, 12) === 'WAVE';
+    const silk = bytes.length > 10 && bytes.subarray(0, 10).includes('#!SILK_V3');
+    const amr = bytes.subarray(0, 6).includes('#!AMR');
+    const actual = wav ? 'wav' : silk ? 'silk' : amr ? 'amr' : '';
+    if (!actual || (format && actual !== format)) fail(RC.UNSUPPORTED, 'unsupported or mismatched record format');
+  } else {
+    // QQNT may recompress images server-side so on-disk size/MD5 can differ from message metadata;
+    // verify magic signature and container trailer instead.
+    const sig = sniffImage(bytes);
+    if (!sig) fail(RC.BAD_PARAM, 'unsupported image format');
+    if (!isCompleteImage(sig.ext, bytes)) fail(RC.NOT_FOUND, 'image file is incomplete');
+  }
+  return {
+    file,
+    file_name: path.basename(file),
+    file_size: bytes.length,
+    base64: bytes.toString('base64'),
+    url: core.localFileUrl ? core.localFileUrl(file) : undefined
+  };
+}
 const { toMessageEvent } = require('./events');
 
 // Retcodes follow NapCat's published table so clients that special-case them
@@ -944,6 +1018,8 @@ function createActions({ core, store, unique, logger }) {
         file_size: num(result.file_size)
       };
     },
+    get_image: (params) => getMedia(core, store, 'image', params),
+    get_record: (params) => getMedia(core, store, 'record', params),
     upload_private_file: async (params) => {
       const name=validFileName(str(pick(params,'name')));
       const file=await core.files.resolve(str(required(params,'file')));

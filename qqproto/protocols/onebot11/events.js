@@ -65,7 +65,9 @@ function toMessageEvent(event, ctx) {
       message_type: 'group',
       sub_type: 'group',
       group_id: num(event.group_id),
-      user_id: senderUin
+      user_id: senderUin,
+      real_seq: str(event.sequence),
+      message_seq: num(event.sequence)
     };
   }
   const friend = store.friendByUin(senderUin) || store.friendByUid(event.sender && event.sender.uid);

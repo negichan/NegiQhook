@@ -801,7 +801,7 @@
       case 4: {
         const ptt = el.pttElement || {};
         return { type: 'record', data: {
-          file: text(ptt.fileName), duration: Number(ptt.duration) || 0,
+          file: text(ptt.fileName), path: text(ptt.filePath), file_uuid: text(ptt.fileUuid), duration: Number(ptt.duration) || 0,
           md5: text(ptt.md5HexStr), text: text(ptt.text)
         } };
       }
@@ -2548,11 +2548,24 @@
   // onRichMediaUploadComplete `fileErrCode 0` with a fileId, and
   // onGroupFileInfoAdd shows the file in the group's file list. No highway.
   function fileInfoOf(file, name) {
-    const buf = fs.readFileSync(file);
-    const md5 = crypto.createHash('md5').update(buf).digest('hex');
+    const hash = crypto.createHash('md5');
+    const block = Buffer.allocUnsafe(1024 * 1024);
+    const fd = fs.openSync(file, 'r');
+    let size = 0;
+    try {
+      for (;;) {
+        const n = fs.readSync(fd, block, 0, block.length, null);
+        if (!n) break;
+        hash.update(block.subarray(0, n));
+        size += n;
+      }
+    } finally {
+      fs.closeSync(fd);
+    }
+    const md5 = hash.digest('hex');
     let fileName = text(name) || path.basename(file);
     if (fileName.indexOf('.') === -1) fileName += path.extname(file).toLowerCase();
-    return { md5: md5, size: buf.length, fileName: fileName };
+    return { md5, size, fileName };
   }
 
   function stageFile(info) {

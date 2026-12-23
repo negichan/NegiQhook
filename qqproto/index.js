@@ -711,7 +711,7 @@ async function main() {
   };
 
   const chatApi = {
-    mediaRoots: [...new Set([resolveRepoPath(), os.homedir(), ...options.uiDirs])],
+    mediaRoots: [...new Set([resolveRepoPath(), os.homedir(), ...(options.instance ? [path.resolve(options.instance, '..', 'data')] : []), ...(options.configFile ? [path.resolve(path.dirname(options.configFile), '..', 'data')] : []), ...options.uiDirs])],
     describe: renderMessage,
 
     async getChats() {
