@@ -17,7 +17,8 @@
 // exact version string the launcher writes into app.config.json.
 const TESTED_QQ_VERSIONS = Object.freeze([
   '9.9.36-53644',
-  '9.9.36-53489'
+  '9.9.36-53489',
+  '9.9.38-55723'
 ]);
 
 const BUILD_PROFILES = Object.freeze({
@@ -28,6 +29,10 @@ const BUILD_PROFILES = Object.freeze({
   '9.9.36-53489': {
     family: '9.9.36',
     notes: 'second build; same kernel surface as 53644 where checked'
+  },
+  '9.9.38-55723': {
+    family: '9.9.38',
+    notes: 'Windows x64; verified headless login, group/private messaging, media download, and multi-instance OneBot 11'
   }
 });
 
