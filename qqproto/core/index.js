@@ -214,7 +214,7 @@ class Core {
         // kernel a file element; the upload is the client's job.
         const data = segment.data || {};
         const reference = String(data.path || data.file || data.url || '');
-        const file = await this.files.resolve(reference);
+        const file = await this.files.resolve(reference, { unlimitedLocal: channel?.scene === 'private' });
         validFileName(String(data.name || ''));
         if (!file) {
           const error = new Error('file needs a path that exists on this machine');

@@ -946,7 +946,7 @@ function createActions({ core, store, unique, logger }) {
     },
     upload_private_file: async (params) => {
       const name=validFileName(str(pick(params,'name')));
-      const file=await core.files.resolve(str(required(params,'file')));
+      const file=await core.files.resolve(str(required(params,'file')),{unlimitedLocal:true});
       const result=await kernel('upload_private_file',{user_id:required(params,'user_id'),peer_uid:str(params.user_id)===str(store.self.uin)?store.self.uid:undefined,file,name},180000);
       const peerKey=peerKeyFromSend(result.to);
       return {...result,real_id:str(result.message_id),message_id:peerKey&&result.message_id?unique.createUniqueMsgId(peerKey,result.message_id):0};
